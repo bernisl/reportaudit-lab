@@ -1,8 +1,9 @@
 # Laboratorio 1 — Bitácora de auditoría de la cadena de suministro
 
-- **Autor/a:** ESCRIBE_AQUÍ_TU_NOMBRE_Y_APELLIDOS
-- **Repositorio:** https://github.com/TU-USUARIO/reportaudit-lab
-- **Sistema operativo y versión de Python usados:**
+- **Autor/a:** Bernardino Sánchez Lorca
+- **Repositorio:** https://github.com/bernisl/reportaudit-lab
+- **Sistema operativo y versión de Python usados:** Ubuntu 26.04.1 LTS (WSL2) · Python 3.14.4
+- **Compañero revisor:** ninguno (trabajo individual). La regla de `main` exige PR, conversaciones resueltas y checks en verde, con 0 aprobaciones, porque GitHub no permite aprobar un PR propio.
 
 > Completa cada sección en el momento en que la guía te lo pide, no al final.
 > Una bitácora escrita "de memoria" al terminar no sirve como evidencia.
@@ -11,62 +12,110 @@
 
 ## Parte B — Auditoría manual (antes de usar ninguna herramienta)
 
+Durante la revisión del código he encontrado varios puntos que pueden suponer un problema de seguridad. He seguido los datos desde donde entran en la aplicación hasta donde se utilizan, para comprobar si podían provocar algún comportamiento peligroso.
+
 | # | Función | Línea | Qué sospechas | Dato de entrada (*source*) | Destino peligroso (*sink*) |
 |---|---|---|---|---|---|
-| 1 |  |  |  |  |  |
-| 2 |  |  |  |  |  |
-| 3 |  |  |  |  |  |
-| 4 |  |  |  |  |  |
-| 5 |  |  |  |  |  |
+| 1 | `buscar_reportes_cliente` | 40-42 | Posible inyección SQL. El nombre del cliente se añade directamente a la consulta SQL, sin utilizar parámetros. | `request.args["cliente"]` (servicio.py:41) | `cursor.execute(query)` |
+| 2 | `convertir_a_pdf` | 50-51 | Posible inyección de comandos. El nombre del archivo que recibe la aplicación se utiliza para construir un comando que después se ejecuta en el sistema. | `request.args["archivo"]` (servicio.py:53) | `os.system(comando)` |
+| 3 | `cargar_configuracion` | 33 | Deserialización insegura. Se utiliza `yaml.load` con un Loader que permite construir objetos Python, lo que podría ser peligroso si el archivo de configuración contiene contenido malicioso. | Contenido del archivo `config.yaml` | `yaml.load(f, Loader=yaml.Loader)` |
+| 4 | `hash_password_legacy` | 57 | Se utiliza MD5 para guardar las contraseñas. Es un algoritmo antiguo y demasiado rápido para este uso, además de que no se añade una sal. | Contraseña recibida | `hashlib.md5(...)` |
+| 5 | Constantes del módulo y `notificar_cliente` | 21, 22 y 62 | Hay credenciales escritas directamente en el código (`NOTIFICATION_API_KEY` y `SMTP_PASSWORD`, valores [REDACTED]). Además, parte de una de las claves se muestra en los registros mediante un `print`. | Las propias credenciales incluidas en el código | Repositorio Git y registros de ejecución |
 
-**Impacto en el negocio:** para cada sospecha, explica en una frase qué
-consecuencia tendría para ReportAudit y sus clientes si fuera real (qué datos,
-qué sistema o qué credencial quedarían expuestos).
+**Síntoma observado (C.2):** al probar la dirección `/reportes?cliente=o'brien_ltd`, el servicio devuelve un error 500. En la terminal aparece el error `sqlite3.OperationalError: near "brien_ltd": syntax error`.
+
+Esto ocurre porque el apóstrofo del nombre del cliente altera la consulta SQL que se está construyendo. Es una señal de que los datos se están introduciendo directamente en la consulta, sin estar separados correctamente de las instrucciones SQL.
+
+**Impacto en el negocio:**
+
+1. Un atacante podría acceder a información de otros clientes o incluso modificar datos de la base de datos.
+2. Se podrían ejecutar comandos no deseados en el servidor, llegando a comprometer el sistema.
+3. Si alguien consigue modificar el archivo YAML, podría ejecutar código Python con los permisos del servicio.
+4. Si se filtrase la base de datos, sería mucho más fácil obtener las contraseñas originales, ya que MD5 no es adecuado para almacenarlas.
+5. Las personas que tengan acceso al repositorio podrían utilizar las credenciales para acceder a los servicios de la empresa. Además, los registros muestran parte de una clave.
 
 ---
 
 ## Matriz de detección (se completa a lo largo del laboratorio)
 
-Marca ✓ (lo detectó, anota la regla) o ✗ (no lo detectó) en cada columna cuando
-llegues a la parte correspondiente.
+En esta parte he comparado los problemas encontrados manualmente con los resultados de las distintas herramientas de análisis. La idea es comprobar cuáles son capaces de detectar cada problema y cuáles pasan por alto algunos de ellos.
 
 | Hallazgo | Manual (B) | SonarQube for IDE sin conexión (D) | SonarQube for IDE en Connected Mode (E) | SonarQube Cloud (F) | CodeQL (F) | Semgrep (G) | Trivy (K) |
 |---|---|---|---|---|---|---|---|
-| H1 Inyección SQL en `buscar_reportes_cliente` |  |  |  |  |  |  | n/a |
-| H2 Inyección de comandos en `convertir_a_pdf` |  |  |  |  |  |  | n/a |
-| H3 Deserialización YAML insegura en `cargar_configuracion` |  |  |  |  |  |  | n/a |
-| H4 Hash MD5 en `hash_password_legacy` |  |  |  |  |  |  | n/a |
-| H5 Clave de API escrita en el código |  |  |  |  |  |  |  |
-| H6 Contraseña SMTP escrita en el código |  |  |  |  |  |  |  |
+| H1 Inyección SQL en `buscar_reportes_cliente` | ✓ | ✗ | ✓ S3649 | ✓ `pythonsecurity:S3649` | ✓ `py/sql-injection` | ✗ | n/a |
+| H2 Inyección de comandos en `convertir_a_pdf` | ✓ | ✗ | ✓ S2076 | ✓ `pythonsecurity:S2076` | ✓ `py/command-line-injection` | ✗ | n/a |
+| H3 Deserialización YAML insegura en `cargar_configuracion` | ✓ | ✗ | ✗ | ✗ | ✗ | ✓ `avoid-pyyaml-load` | n/a |
+| H4 Hash MD5 en `hash_password_legacy` | ✓ | ✓ S4790 | ✓ S4790 | ✓ `python:S4790` | ✓ `py/weak-sensitive-data-hashing` | ✓ `insecure-hash-algorithm-md5`, `md5-used-as-password` | n/a |
+| H5 Clave de API escrita en el código | ✓ | ✗ | ✗ | ✗ | ~ `py/clear-text-logging-sensitive-data` (línea 62) | ✗ | ✗ |
+| H6 Contraseña SMTP escrita en el código | ✓ | ✓ S2068 | ✓ S2068 | ✓ `python:S2068`, `secrets:S7552` | ✗ | ✗ | ✗ |
 
-**Conclusión de la matriz** (Parte K): ¿alguna herramienta lo detectó todo? ¿Qué
-te dice eso sobre depender de una sola herramienta?
+**Otros resultados encontrados:** además de los problemas que había anotado manualmente, SonarCloud señala un posible problema relacionado con CSRF (`python:S4502`) en la línea 25 de `servicio.py`.
+
+CodeQL también detecta el registro de información sensible en la línea 62. En este caso, detecta que se está imprimiendo información sensible, pero no identifica directamente la API Key escrita en el código.
+
+**Conclusión de la matriz:** después de comparar los resultados, se puede ver que ninguna herramienta detecta todos los problemas. Por ejemplo, Semgrep encuentra el problema de YAML que no detectan los análisis de SonarQube ni CodeQL.
+
+También hay problemas con las credenciales que pasan desapercibidos para varias herramientas. En el caso de las inyecciones SQL y de comandos, el análisis conectado de SonarQube y CodeQL consigue detectar el recorrido de los datos entre archivos.
+
+Por tanto, considero que utilizar varias herramientas es importante, ya que cada una analiza el código de una forma diferente. Aun así, la revisión manual sigue siendo necesaria para encontrar problemas que los analizadores automáticos pueden pasar por alto.
 
 ---
 
 ## Parte J — SBOM: el iceberg medido
 
+Después de generar el SBOM con Syft, he revisado los componentes que forman parte del proyecto. Los resultados muestran lo siguiente:
+
 | Dato | Valor |
 |---|---|
-| Dependencias directas (`requirements.in`) |  |
-| Componentes Python en el SBOM |  |
-| Otros componentes que aparezcan en el SBOM (si los hay) y de dónde salen |  |
-| Formato y versión de especificación del SBOM (`bomFormat`, `specVersion`) |  |
+| Dependencias directas (`requirements.in`) | 2: Flask y PyYAML |
+| Componentes Python en el SBOM | 9: blinker, click, colorama, flask, itsdangerous, jinja2, markupsafe, pyyaml, werkzeug |
+| Otros componentes que aparezcan en el SBOM (si los hay) y de dónde salen | 4 GitHub Actions: `actions/checkout v6`, `sonarqube-scan-action v7`, `codeql-action/init v4` y `codeql-action/analyze v4` (salen de `.github/workflows/cadena-suministro.yml`) |
+| Formato y versión de especificación del SBOM (`bomFormat`, `specVersion`) | CycloneDX 1.7 |
+
+**Conclusión:** lo más llamativo es la diferencia entre las dependencias que se instalan directamente y todas las que realmente necesita el proyecto para funcionar.
+
+Aunque solamente se han añadido dos dependencias en `requirements.in`, el SBOM muestra nueve componentes Python. Esto significa que hay siete dependencias transitivas que llegan a través de las principales.
+
+Es importante tenerlas en cuenta porque también pueden contener vulnerabilidades, aunque no las hayamos añadido directamente nosotros.
 
 ---
 
 ## Parte J — Triage de vulnerabilidades de dependencias (Grype)
 
+Una vez generado el SBOM y realizado el análisis con Grype, he revisado las vulnerabilidades que aparecen en las dependencias del proyecto. Para cada una hay que tener en cuenta el paquete afectado, su versión, la gravedad del problema y si realmente se puede aprovechar en ReportAudit.
+
 | Paquete | Versión | ¿Directa o transitiva? (usa `# via`) | CVE / GHSA | Severidad | Corregida en | ¿Explotable en ReportAudit? ¿Por qué? | Decisión |
 |---|---|---|---|---|---|---|---|
-|  |  |  |  |  |  |  |  |
+| werkzeug | 3.0.1 | Transitiva (`# via flask`) | CVE-2024-34069 (GHSA-2g68-c3qc-8985) | High | 3.0.3 | En principio, no en la configuración actual. La vulnerabilidad está relacionada con el depurador interactivo de Werkzeug, pero el servicio se inicia con `debug=False` y escucha únicamente en `127.0.0.1`. | Actualizar mediante el PR de Dependabot y documentar el motivo con un VEX |
+| werkzeug | 3.0.1 | Transitiva (`# via flask`) | CVE-2024-49766, CVE-2024-49767, CVE-2025-66221, CVE-2026-21860, CVE-2026-27199, CVE-2026-102598 | Medium | Entre 3.0.6 y 3.1.9, según el aviso | Hay que revisar cada vulnerabilidad por separado. Algunas afectan a funciones como `safe_join` o al procesamiento multipart, que no se utilizan en ReportAudit. | Actualizar mediante el PR de Dependabot |
+| jinja2 | 3.1.2 | Transitiva (`# via flask`) | CVE-2024-22195, CVE-2024-34064, CVE-2024-56201, CVE-2024-56326, CVE-2025-27516 | Medium | Entre 3.1.3 y 3.1.6, según la vulnerabilidad | No parece explotable, ya que ReportAudit no utiliza la generación de plantillas de Jinja2. Las respuestas se devuelven mediante `jsonify` (servicio.py:31 y 43). | Actualizar mediante el PR de Dependabot |
+| flask | 3.0.0 | Directa (`# via -r requirements.in`) | CVE-2026-27205 | Low | 3.1.3 | No parece afectar al uso actual, ya que el problema está relacionado con la caché de datos de sesión y la aplicación no utiliza `session`. | Actualizar mediante el PR de Dependabot |
 
-**Comparación con Dependabot** (Parte H): ¿las alertas coinciden con Grype? Explica
-cualquier diferencia.
+**Conclusión del triage:** después de revisar los avisos, considero que lo más adecuado es actualizar las dependencias que tienen versiones corregidas disponibles. Aunque algunas vulnerabilidades no parecen explotables con la configuración actual del proyecto, es preferible no mantener versiones antiguas innecesariamente.
 
-**Documento VEX:** copia `plantillas/reportaudit.openvex.json` a
-`docs/evidencias/`, rellénalo, enlázalo aquí y resume en una frase la
-justificación.
+También es importante dejar documentado por qué una vulnerabilidad no afecta a la aplicación, en lugar de descartar una alerta sin explicar el motivo.
+
+**Comparación con Dependabot** (Parte I): sí coinciden. Dependabot abrió 13 alertas (7 de Werkzeug, 5 de Jinja2 y 1 de Flask), las mismas 13 que encontraron Grype y Trivy. La única diferencia es el identificador: Grype muestra los avisos de GitHub (GHSA-…), mientras que Dependabot y Trivy muestran el CVE. Dependabot, además, no se queda en la alerta: abrió el PR #20 con la corrección agrupada.
+
+**Hallazgo extra en la Parte M:** al abrir el PR #21, el Quality Gate de SonarQube Cloud detectó `pythonsecurity:S6350` (inyección de argumentos) en la corrección propuesta por la guía, porque la lista blanca solo validaba `Path(nombre_archivo).name` y un valor como `--opcion/informe.html` o `../../tmp/informe.html` la pasaba. Lo corregí en un segundo commit validando el nombre completo con `fullmatch`; ahora esas dos peticiones devuelven 400.
+
+**Revisión manual en SonarQube Cloud:** `python:S4502` (CSRF en `servicio.py:25`) lo marqué como *Accepted*, porque el servicio solo expone endpoints GET de lectura y no usa cookies ni sesiones.
+
+**Documento VEX:** [`docs/evidencias/reportaudit.openvex.json`](evidencias/reportaudit.openvex.json)
+
+Para esta parte he utilizado el formato OpenVEX con el objetivo de dejar documentada una vulnerabilidad que, aunque aparece en el análisis de dependencias, no parece afectar al funcionamiento actual de ReportAudit.
+
+He elegido la vulnerabilidad `CVE-2024-34069`, relacionada con Werkzeug 3.0.1. La he marcado como `not_affected` porque el problema está relacionado con el depurador interactivo de Werkzeug y, en nuestro caso, el servicio se inicia con `debug=False`. Además, está configurado para escuchar únicamente en `127.0.0.1`, por lo que el depurador no se carga en la configuración utilizada.
+
+- **Vulnerabilidad:** CVE-2024-34069.
+- **Paquete afectado:** Werkzeug 3.0.1 (`pkg:pypi/werkzeug@3.0.1`).
+- **Estado:** `not_affected`.
+- **Justificación:** `vulnerable_code_not_in_execute_path`.
+- **Motivo:** la funcionalidad vulnerable no se utiliza en la ejecución actual de la aplicación.
+
+Para comprobar que el documento está correctamente formado he utilizado `python -m json.tool docs/evidencias/reportaudit.openvex.json > /dev/null && echo "JSON válido"`. De esta forma se comprueba que el archivo tiene una estructura JSON correcta y que puede ser leído por otras herramientas.
+
+Aunque esta vulnerabilidad no parece explotable en la configuración actual, también se mantiene la decisión de actualizar Werkzeug mediante Dependabot para evitar conservar una versión vulnerable.
 
 ---
 
@@ -74,26 +123,61 @@ justificación.
 
 | Medida | Antes | Después |
 |---|---|---|
-| Hallazgos de Semgrep en `app/` |  |  |
-| Alertas abiertas de CodeQL (Security → Code scanning) |  |  |
-| Vulnerabilidades en SonarQube Cloud (rama main) |  |  |
-| Security Hotspots por revisar en SonarQube Cloud |  |  |
-| Vulnerabilidades de Grype sobre el SBOM |  |  |
-| Alertas abiertas de Dependabot |  |  |
+| Hallazgos de Semgrep en `app/` | 3 | 0 |
+| Alertas abiertas de CodeQL (Security → Code scanning) | 4 | 0 (las 4 cerradas como *Fixed*) |
+| Vulnerabilidades en SonarQube Cloud (rama main) | 6 | 0 (S4502 revisado y aceptado) |
+| Security Hotspots por revisar en SonarQube Cloud | 0 (en este proyecto SonarQube Cloud los muestra como issues) | 0 |
+| Vulnerabilidades de Grype sobre el SBOM | 13 | 0 |
+| Alertas abiertas de Dependabot | 13 | 0 |
+
+Evidencias: `grype-antes.txt` / `grype-despues.txt`, `trivy-antes.txt` / `trivy-despues.txt`, `sbom.cyclonedx.json` / `sbom-despues.cyclonedx.json` en `docs/evidencias/`.
 
 ---
 
 ## Preguntas de comprobación (Sección 7 de la guía)
 
-1.
-2.
-3.
-4.
-5.
-6.
-7.
-8.
-9.
-10.
+1. **¿Qué vive en Windows, en Ubuntu y en GitHub?** En Windows tengo VS Code, el navegador y el Word donde guardo las capturas. En Ubuntu tengo el proyecto y las herramientas que he utilizado para trabajar y analizar el código. En GitHub está el repositorio, los PRs, los Issues y las acciones automáticas. Trabajo desde Ubuntu porque las herramientas funcionan en Linux y así es más parecido al entorno que utiliza GitHub Actions.
+
+2. **Dependencia directa y transitiva.** Una dependencia directa es la que instalamos nosotros, mientras que una transitiva viene incluida porque otra dependencia la necesita. Por ejemplo, Flask es directa y Werkzeug es transitiva. Lo curioso es que la vulnerabilidad más importante estaba precisamente en Werkzeug, que no había instalado directamente.
+
+3. **Source y sink.** El source es el lugar por donde entra un dato y el sink es donde se utiliza. Por ejemplo, el nombre del cliente entra desde la URL y acaba utilizándose en una consulta SQL. El problema era que se utilizaba directamente, sin controlar cómo se introducía ese dato.
+
+4. **El caso `o'brien_ltd`.** El problema era que la consulta SQL se construía directamente con el nombre del cliente. Al llevar un apóstrofo, la consulta daba error porque interpretaba mal el texto. Esto demuestra que podía existir una inyección SQL. Después de corregirlo mediante consultas parametrizadas, el reporte ya funciona correctamente.
+
+5. **Qué aporta el hook de Semgrep.** Permite revisar el código antes de hacer un commit, directamente desde mi ordenador. Además, fue la única herramienta que detectó el problema del YAML. Su principal inconveniente es que se puede saltar o que otro usuario no lo tenga instalado, por eso también es importante tener controles en GitHub.
+
+6. **¿Es un error que no detecten lo mismo?** No, es normal porque cada herramienta funciona de una manera diferente. Por ejemplo, Semgrep detectó el YAML inseguro, mientras que otras encontraron las inyecciones SQL y de comandos. Esto demuestra que no es suficiente con utilizar una sola herramienta.
+
+7. **Por qué un PR no cierra las alertas del otro.** Porque cada uno soluciona problemas diferentes. El PR de CodeQL corrige problemas del propio código, mientras que el de Dependabot actualiza las dependencias. Por eso, aunque se cierre uno, las alertas del otro pueden seguir apareciendo.
+
+8. **Borrar un secreto frente a corregir el problema.** Si simplemente borramos una contraseña del código, sigue estando guardada en el historial de Git. Lo correcto es cambiar esa contraseña para que la antigua deje de funcionar y utilizar variables de entorno para no volver a escribirla directamente en el código.
+
+9. **Qué resuelve un VEX.** Sirve para dejar explicado por qué una vulnerabilidad no afecta a nuestro proyecto. Así queda constancia de la decisión y de los motivos. En mi caso, he utilizado CVE-2024-34069 de Werkzeug, porque afecta al depurador y nuestro servicio se ejecuta con `debug=False`. Aun así, también se ha actualizado la dependencia.
+
+10. **Qué comprueba el instalador.** Comprueba que los archivos descargados coinciden con sus sumas SHA-256 antes de instalarlos. Esto permite detectar si un archivo se ha modificado durante la descarga. Sin embargo, no garantiza que el archivo original sea seguro, como ocurrió con el problema de Trivy en 2026.
+
 11.
 12.
+13.
+14.
+15.
+16.
+17.
+
+## Backlog del laboratorio (Issues)
+
+| Issue | Título | PR o evidencia de cierre |
+|---|---|---|
+| #1 | Adopt an international pull request template | PR #14 |
+| #2 | Run SAST (SonarQube Cloud and CodeQL) on every pull request | PR #15 |
+| #3 | Block insecure commits with a Semgrep pre-commit hook | PR #16 |
+| #4 | Enable Dependabot alerts and security updates | |
+| #5 | Remediate the findings of the security audit | PR #21 |
+| #6 | Upgrade the vulnerable dependencies | PR #20 (Dependabot) |
+| #7 | Publish the audit log and the before/after evidence | |
+| #8 | Detect ReportAudit credentials in the whole Git history | |
+| #9 | Make SCA and secret scanning required checks on main | |
+| #10 | Publish a security policy and a private vulnerability reporting channel | |
+| #11 | Release v1.0.0 with an SBOM and signed provenance | |
+| #12 | Measure supply-chain maturity with OpenSSF Scorecard | |
+| #13 | Build the CRA evidence index | |
