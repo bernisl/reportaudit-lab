@@ -171,13 +171,78 @@ Evidencias: `grype-antes.txt` / `grype-despues.txt`, `trivy-antes.txt` / `trivy-
 | #1 | Adopt an international pull request template | PR #14 |
 | #2 | Run SAST (SonarQube Cloud and CodeQL) on every pull request | PR #15 |
 | #3 | Block insecure commits with a Semgrep pre-commit hook | PR #16 |
-| #4 | Enable Dependabot alerts and security updates | |
+| #4 | Enable Dependabot alerts and security updates | PR #17 + cierre manual (I.3) |
 | #5 | Remediate the findings of the security audit | PR #21 |
 | #6 | Upgrade the vulnerable dependencies | PR #20 (Dependabot) |
-| #7 | Publish the audit log and the before/after evidence | |
-| #8 | Detect ReportAudit credentials in the whole Git history | |
-| #9 | Make SCA and secret scanning required checks on main | |
-| #10 | Publish a security policy and a private vulnerability reporting channel | |
-| #11 | Release v1.0.0 with an SBOM and signed provenance | |
-| #12 | Measure supply-chain maturity with OpenSSF Scorecard | |
-| #13 | Build the CRA evidence index | |
+| #7 | Publish the audit log and the before/after evidence | PR #22 |
+| #8 | Detect ReportAudit credentials in the whole Git history | PR #23 |
+| #9 | Make SCA and secret scanning required checks on main | PR #24, PR #26, prueba PR #27 (sin fusionar) + cierre manual |
+| #10 | Publish a security policy and a private vulnerability reporting channel | PR #28 + borrador GHSA-4jjh-4g4p-x7ff + cierre manual |
+| #11 | Release v1.0.0 with an SBOM and signed provenance | PR #29 + release v1.0.0 + cierre manual |
+| #12 | Measure supply-chain maturity with OpenSSF Scorecard | PR #30 |
+| #13 | Build the CRA evidence index | PR de la Parte T |
+---
+
+## Bloque final — Publicar y demostrar (Partes O–T)
+
+### O. Secretos en el historial (Gitleaks)
+
+| Escaneo | Comando | N.º de hallazgos | Commit(s) donde aparecen |
+|---|---|---|---|
+| Código actual, reglas por defecto | `gitleaks dir app` | 0 | — |
+| Historial, reglas por defecto | `gitleaks git .` | 1 (`generic-api-key`, solo NOTIFICATION_API_KEY, línea 21) | `243a9a5` (importación) |
+| Historial, con regla propia | `gitleaks git . -c .gitleaks.toml` | 2 (`reportaudit-hardcoded-credential`, líneas 21 y 22) | `243a9a5` (importación) |
+| Historial, tras .gitleaksignore | `gitleaks git . -c .gitleaks.toml` | 0 | — |
+
+¿Por qué el código actual está limpio y el historial no? ¿Qué medida de la Parte M cierra el riesgo
+y cuál no lo cierra?
+
+### P. Puertas obligatorias en main
+
+| Check | ¿Exigido en main? | Resultado en el PR de prueba (test/puerta-sca) |
+|---|---|---|
+| SAST - SonarQube Cloud | Sí | ✓ Verde |
+| SAST - CodeQL | Sí | ✓ Verde |
+| SCA - pip-audit | Sí | ✗ **Rojo**: werkzeug 3.0.1 con PYSEC-2026-2043 (corregida en 3.0.3) y otros avisos. PR #27 bloqueado y cerrado sin fusionar |
+| Secretos - Gitleaks | Sí | ✓ Verde |
+
+Nota: en el primer intento (PR #25) pip-audit falló por un conflicto de instalación y no por la vulnerabilidad, porque `gh-action-pip-audit@v1.1.0` no tiene la entrada `disable-pip` que propone la guía y la ignoraba. Lo corregí en el PR #26 pasando `--disable-pip` por `internal-be-careful-extra-flags` y repetí la prueba en el PR #27.
+
+### Q. Divulgación coordinada (simulacro)
+
+- Informe recibido de (usuario de GitHub): ninguno. Trabajo individual sin compañero, así que el borrador lo abrí yo mismo como responsable del producto desde Security → Advisories, sin pasar por el formulario «Report a vulnerability».
+- Identificador del borrador de aviso (GHSA-…): GHSA-4jjh-4g4p-x7ff (estado *draft*, no publicado y sin CVE solicitado)
+- Severidad y vector CVSS: Critical 9.1 — `CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:N`
+- CWE: CWE-89 (SQL Injection)
+- Versiones afectadas / versión corregida: `reportaudit` (pip) `< 1.0.0` / `1.0.0`
+
+### R. Versión 1.0.0 verificable
+
+| Comprobación | Comando | Resultado |
+|---|---|---|
+| Huellas SHA-256 | `sha256sum -c SHA256SUMS` | OK para `reportaudit-1.0.0.tar.gz` y `reportaudit-sbom.cdx.json` |
+| Procedencia (SLSA) | `gh attestation verify reportaudit-1.0.0.tar.gz --repo bernisl/reportaudit-lab` | ✓ Verification succeeded (predicate `https://slsa.dev/provenance/v1`, workflow `.github/workflows/publicar-version.yml@refs/tags/v1.0.0`) |
+| SBOM atestado | `gh attestation verify … --predicate-type https://cyclonedx.org/bom` | ✓ Verification succeeded (mismo repositorio, workflow y etiqueta) |
+| Archivo alterado | `gh attestation verify alterado.tar.gz --repo bernisl/reportaudit-lab` | ✗ Falla: huella `11dd28ec…` distinta de la original `a9721970…`, y GitHub devuelve HTTP 404, porque no existe ninguna atestación para ese archivo |
+
+Release: https://github.com/bernisl/reportaudit-lab/releases/tag/v1.0.0. Nota: el `gh` 2.46.0 de Ubuntu no tiene el comando `attestation` (llegó en la 2.49), así que descargué gh 2.103.3 en `tools/`, verificando antes su SHA-256 igual que con Gitleaks.
+
+### S. Madurez (OpenSSF Scorecard)
+
+| Check | Puntuación (0–10) | Qué la explica |
+|---|---|---|
+| Puntuación global | 6.2 | Resultado publicado el 2026-11-29 (https://scorecard.dev/viewer/?uri=github.com/bernisl/reportaudit-lab) |
+| Code-Review | 0 | «Found 0/13 approved changesets»: trabajo individual, así que ningún PR tiene la aprobación de otra persona (la regla de `main` exige 0 aprobaciones) |
+| Maintained | 0 | «project was created within the last 90 days»: el repositorio es nuevo; no indica un problema de seguridad |
+| Pinned-Dependencies | 0 | «dependency not pinned by hash»: las acciones usan etiquetas (`@v6`) y no hashes de commit (reto opcional S.3, no realizado) |
+| License | 0 | No hay archivo LICENSE en el repositorio |
+| Branch-Protection | ? (-1) | Sin datos: con reglas clásicas, Scorecard necesita un token de administrador que no se ha creado; la protección sí existe (PR obligatorio y 4 checks) |
+
+Bien puntuados: Security-Policy 10, Token-Permissions 10, Dependency-Update-Tool 10, Vulnerabilities 10, Dangerous-Workflow 10, Binary-Artifacts 10, SAST 9, CI-Tests 9 y Signed-Releases 8 (reconoce los `.sigstore.json` de la v1.0.0).
+
+### T. Expediente de evidencias
+
+Ver `docs/cra/expediente-evidencias.md`.
+
+Compara el expediente con tu respuesta B5 de la Práctica 2: ¿qué evidencia imaginaste que ahora
+existe de verdad, y cuál sigue sin existir?
