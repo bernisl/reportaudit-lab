@@ -195,11 +195,16 @@ Esto demuestra que no hay que quedarse únicamente con la nota global. Hay que m
 
 17. **Compara tu expediente con tu respuesta B5 de la Práctica 2.**
 
-Esta respuesta tienes que completarla tú, porque depende de lo que escribiste en la B5. Puedes seguir esta estructura:
+En la B5 de la Práctica 2 relacioné seis requisitos del Anexo I con prácticas y herramientas, pero eran evidencias imaginadas. En este laboratorio la mayoría existen de verdad y se pueden comprobar:
 
-- «En la B5 relacioné el requisito X del Anexo I con [lo que expliqué]. Ahora se refleja en [fila del expediente y enlace]».
-- Repetirlo con otros dos requisitos, por ejemplo, el SBOM, la divulgación de vulnerabilidades o la distribución segura.
-- «Todavía quedan aspectos pendientes, como la evaluación de riesgos, la documentación técnica del Anexo VII, la declaración UE de conformidad y el marcado CE».
+- **I.2.a (sin vulnerabilidades explotables):** propuse SAST, SCA y VEX con CodeQL/SonarQube y Trivy. Ahora existen los checks SAST y SCA en verde, `grype-despues.txt`, `trivy-despues.txt` y el VEX de CVE-2024-34069 (fila 1 del expediente).
+- **I.2.b (configuración segura por defecto):** propuse secretos externos y menor privilegio. Ahora existen el PR #21 (`yaml.safe_load`, credenciales en variables de entorno) y los permisos mínimos de los workflows (fila 2). Las pruebas con pytest y KICS que imaginé no existen.
+- **II.1 (SBOM):** propuse un SBOM CycloneDX por versión con Syft. Ahora existe y además está firmado en la Release v1.0.0, algo que no había previsto (fila 4).
+- **II.2 (corregir sin demora):** propuse Dependabot, CI e Issue + PR. Ahora existen el PR #20 de Dependabot y la puerta obligatoria pip-audit (fila 5); no hay tests de regresión.
+- **II.5–6 (divulgación coordinada y contacto):** propuse SECURITY.md y un tracker. Ahora existen SECURITY.md, el canal privado y el borrador GHSA-4jjh-4g4p-x7ff del simulacro (filas 7–9).
+- **I.2.j (superficie de ataque):** propuse Threat Dragon y Semgrep. Semgrep existe como hook, pero no hay modelo de amenazas ni mapa de endpoints.
+
+Siguen sin existir la evaluación de riesgos documentada, la documentación técnica del Anexo VII, la declaración UE de conformidad y el marcado CE.
 
 ## Backlog del laboratorio (Issues)
 
@@ -285,3 +290,14 @@ Ver `docs/cra/expediente-evidencias.md`.
 
 Compara el expediente con tu respuesta B5 de la Práctica 2: ¿qué evidencia imaginaste que ahora
 existe de verdad, y cuál sigue sin existir?
+
+En la B5 de la Práctica 2 relacioné seis requisitos del Anexo I con prácticas y herramientas, pero eran evidencias imaginadas. En este laboratorio la mayoría existen de verdad y se pueden comprobar:
+
+- **I.2.a (sin vulnerabilidades explotables):** propuse SAST, SCA y VEX con CodeQL/SonarQube y Trivy. Ahora existen los checks SAST y SCA en verde, `grype-despues.txt`, `trivy-despues.txt` y el VEX de CVE-2024-34069 (fila 1 del expediente).
+- **I.2.b (configuración segura por defecto):** propuse secretos externos y menor privilegio. Ahora existen el PR #21 (`yaml.safe_load`, credenciales en variables de entorno) y los permisos mínimos de los workflows (fila 2). Las pruebas con pytest y KICS que imaginé no existen.
+- **II.1 (SBOM):** propuse un SBOM CycloneDX por versión con Syft. Ahora existe y además está firmado en la Release v1.0.0, algo que no había previsto (fila 4).
+- **II.2 (corregir sin demora):** propuse Dependabot, CI e Issue + PR. Ahora existen el PR #20 de Dependabot y la puerta obligatoria pip-audit (fila 5); no hay tests de regresión.
+- **II.5–6 (divulgación coordinada y contacto):** propuse SECURITY.md y un tracker. Ahora existen SECURITY.md, el canal privado y el borrador GHSA-4jjh-4g4p-x7ff del simulacro (filas 7–9).
+- **I.2.j (superficie de ataque):** propuse Threat Dragon y Semgrep. Semgrep existe como hook, pero no hay modelo de amenazas ni mapa de endpoints.
+
+Siguen sin existir la evaluación de riesgos documentada, la documentación técnica del Anexo VII, la declaración UE de conformidad y el marcado CE.
