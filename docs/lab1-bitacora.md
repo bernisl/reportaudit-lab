@@ -156,13 +156,50 @@ Evidencias: `grype-antes.txt` / `grype-despues.txt`, `trivy-antes.txt` / `trivy-
 
 10. **Qué comprueba el instalador.** Comprueba que los archivos descargados coinciden con sus sumas SHA-256 antes de instalarlos. Esto permite detectar si un archivo se ha modificado durante la descarga. Sin embargo, no garantiza que el archivo original sea seguro, como ocurrió con el problema de Trivy en 2026.
 
-11.
-12.
-13.
-14.
-15.
-16.
-17.
+11. **¿Por qué el código actual está limpio para Gitleaks y su historial no? ¿Qué medida cierra realmente el riesgo?**
+
+`gitleaks dir app` revisa los archivos actuales y no encuentra credenciales porque ahora se usan variables de entorno. Sin embargo, `gitleaks git .` revisa también los commits antiguos y encuentra las claves que se subieron al principio. Borrarlas no las elimina del historial. La solución real es cambiarlas para que las antiguas dejen de funcionar. La regla propia y `.gitleaksignore` ayudan a evitar que vuelva a pasar.
+
+12. **¿Por qué no se exigió pip-audit desde la Parte G? Explica el ratchet con tu repositorio.**
+
+Porque al principio había 13 vulnerabilidades y, si `pip-audit` hubiera sido obligatorio, ningún PR habría podido fusionarse. La idea del ratchet es ir añadiendo controles poco a poco, cuando el proyecto ya está preparado para cumplirlos.
+
+En mi repositorio se hizo así:
+- Parte G.2: PR obligatorio y conversaciones resueltas.
+- Parte G.6: los dos checks de SAST.
+- Parte P.4: pip-audit y Gitleaks, cuando las alertas de Dependabot ya estaban a cero.
+
+Desde entonces no se ha quitado ninguna regla.
+
+13. **¿Qué diferencia hay entre una alerta de Dependabot y el check obligatorio SCA - pip-audit?**
+
+Dependabot avisa de las vulnerabilidades y propone actualizaciones, pero no bloquea los PR. En cambio, `pip-audit` es obligatorio y no permite fusionar un PR si detecta dependencias vulnerables. Se vio en el PR #27, donde al volver a Werkzeug 3.0.1 el check falló y bloqueó la fusión.
+
+14. **¿Qué demuestra gh attestation verify sobre reportaudit-1.0.0.tar.gz y qué no? ¿Por qué no basta con SHA256SUMS?**
+
+Demuestra que el archivo se generó mediante el workflow de publicación de mi repositorio y que corresponde a la etiqueta `v1.0.0`. También permite comprobar que no se ha modificado después. Pero no demuestra que el código sea seguro.
+
+SHA256SUMS por sí solo no es suficiente, porque alguien podría cambiar tanto el archivo como su suma. La atestación permite comprobar también quién lo generó y cómo. En la prueba con el archivo alterado, la verificación falló porque no tenía una atestación válida.
+
+15. **¿Por qué un investigador debe usar el canal privado y no un Issue? ¿Qué papel cumple SECURITY.md?**
+
+Porque si se publica un fallo en un Issue, cualquiera puede verlo y aprovecharlo antes de que se solucione. El canal privado permite comunicarlo al responsable sin hacerlo público.
+
+`SECURITY.md` explica cómo informar de vulnerabilidades, los plazos de respuesta, el período de divulgación y las versiones que tienen soporte. También incluye la protección legal para quienes informan de fallos de buena fe.
+
+16. **Scorecard da un 0 en Maintained a ReportAudit. ¿Es un problema de seguridad? ¿Qué te enseña sobre leer métricas?**
+
+No necesariamente. En este caso, el 0 aparece porque el repositorio tiene menos de 90 días, no porque esté abandonado. También sale un 0 en Code-Review porque he trabajado solo.
+
+Esto demuestra que no hay que quedarse únicamente con la nota global. Hay que mirar por qué falla cada apartado y tener en cuenta el contexto antes de sacar conclusiones. Las puntuaciones también sirven para saber qué aspectos se pueden mejorar.
+
+17. **Compara tu expediente con tu respuesta B5 de la Práctica 2.**
+
+Esta respuesta tienes que completarla tú, porque depende de lo que escribiste en la B5. Puedes seguir esta estructura:
+
+- «En la B5 relacioné el requisito X del Anexo I con [lo que expliqué]. Ahora se refleja en [fila del expediente y enlace]».
+- Repetirlo con otros dos requisitos, por ejemplo, el SBOM, la divulgación de vulnerabilidades o la distribución segura.
+- «Todavía quedan aspectos pendientes, como la evaluación de riesgos, la documentación técnica del Anexo VII, la declaración UE de conformidad y el marcado CE».
 
 ## Backlog del laboratorio (Issues)
 
@@ -196,6 +233,8 @@ Evidencias: `grype-antes.txt` / `grype-despues.txt`, `trivy-antes.txt` / `trivy-
 
 ¿Por qué el código actual está limpio y el historial no? ¿Qué medida de la Parte M cierra el riesgo
 y cuál no lo cierra?
+
+`gitleaks dir app` revisa los archivos actuales y no encuentra credenciales porque ahora se usan variables de entorno. Sin embargo, `gitleaks git .` revisa también los commits antiguos y encuentra las claves que se subieron al principio. Borrarlas no las elimina del historial. La solución real es cambiarlas para que las antiguas dejen de funcionar. La regla propia y `.gitleaksignore` ayudan a evitar que vuelva a pasar.
 
 ### P. Puertas obligatorias en main
 
