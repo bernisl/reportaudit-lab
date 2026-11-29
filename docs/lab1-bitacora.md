@@ -156,13 +156,55 @@ Evidencias: `grype-antes.txt` / `grype-despues.txt`, `trivy-antes.txt` / `trivy-
 
 10. **Qué comprueba el instalador.** Comprueba que los archivos descargados coinciden con sus sumas SHA-256 antes de instalarlos. Esto permite detectar si un archivo se ha modificado durante la descarga. Sin embargo, no garantiza que el archivo original sea seguro, como ocurrió con el problema de Trivy en 2026.
 
-11.
-12.
-13.
-14.
-15.
-16.
-17.
+11. **¿Por qué el código actual está limpio para Gitleaks y su historial no? ¿Qué medida cierra realmente el riesgo?**
+
+`gitleaks dir app` revisa los archivos actuales y no encuentra credenciales porque ahora se usan variables de entorno. Sin embargo, `gitleaks git .` revisa también los commits antiguos y encuentra las claves que se subieron al principio. Borrarlas no las elimina del historial. La solución real es cambiarlas para que las antiguas dejen de funcionar. La regla propia y `.gitleaksignore` ayudan a evitar que vuelva a pasar.
+
+12. **¿Por qué no se exigió pip-audit desde la Parte G? Explica el ratchet con tu repositorio.**
+
+Porque al principio había 13 vulnerabilidades y, si `pip-audit` hubiera sido obligatorio, ningún PR habría podido fusionarse. La idea del ratchet es ir añadiendo controles poco a poco, cuando el proyecto ya está preparado para cumplirlos.
+
+En mi repositorio se hizo así:
+- Parte G.2: PR obligatorio y conversaciones resueltas.
+- Parte G.6: los dos checks de SAST.
+- Parte P.4: pip-audit y Gitleaks, cuando las alertas de Dependabot ya estaban a cero.
+
+Desde entonces no se ha quitado ninguna regla.
+
+13. **¿Qué diferencia hay entre una alerta de Dependabot y el check obligatorio SCA - pip-audit?**
+
+Dependabot avisa de las vulnerabilidades y propone actualizaciones, pero no bloquea los PR. En cambio, `pip-audit` es obligatorio y no permite fusionar un PR si detecta dependencias vulnerables. Se vio en el PR #27, donde al volver a Werkzeug 3.0.1 el check falló y bloqueó la fusión.
+
+14. **¿Qué demuestra gh attestation verify sobre reportaudit-1.0.0.tar.gz y qué no? ¿Por qué no basta con SHA256SUMS?**
+
+Demuestra que el archivo se generó mediante el workflow de publicación de mi repositorio y que corresponde a la etiqueta `v1.0.0`. También permite comprobar que no se ha modificado después. Pero no demuestra que el código sea seguro.
+
+SHA256SUMS por sí solo no es suficiente, porque alguien podría cambiar tanto el archivo como su suma. La atestación permite comprobar también quién lo generó y cómo. En la prueba con el archivo alterado, la verificación falló porque no tenía una atestación válida.
+
+15. **¿Por qué un investigador debe usar el canal privado y no un Issue? ¿Qué papel cumple SECURITY.md?**
+
+Porque si se publica un fallo en un Issue, cualquiera puede verlo y aprovecharlo antes de que se solucione. El canal privado permite comunicarlo al responsable sin hacerlo público.
+
+`SECURITY.md` explica cómo informar de vulnerabilidades, los plazos de respuesta, el período de divulgación y las versiones que tienen soporte. También incluye la protección legal para quienes informan de fallos de buena fe.
+
+16. **Scorecard da un 0 en Maintained a ReportAudit. ¿Es un problema de seguridad? ¿Qué te enseña sobre leer métricas?**
+
+No necesariamente. En este caso, el 0 aparece porque el repositorio tiene menos de 90 días, no porque esté abandonado. También sale un 0 en Code-Review porque he trabajado solo.
+
+Esto demuestra que no hay que quedarse únicamente con la nota global. Hay que mirar por qué falla cada apartado y tener en cuenta el contexto antes de sacar conclusiones. Las puntuaciones también sirven para saber qué aspectos se pueden mejorar.
+
+17. **Compara tu expediente con tu respuesta B5 de la Práctica 2.**
+
+En la B5 de la Práctica 2 relacioné seis requisitos del Anexo I con prácticas y herramientas, pero eran evidencias imaginadas. En este laboratorio la mayoría existen de verdad y se pueden comprobar:
+
+- **I.2.a (sin vulnerabilidades explotables):** propuse SAST, SCA y VEX con CodeQL/SonarQube y Trivy. Ahora existen los checks SAST y SCA en verde, `grype-despues.txt`, `trivy-despues.txt` y el VEX de CVE-2024-34069 (fila 1 del expediente).
+- **I.2.b (configuración segura por defecto):** propuse secretos externos y menor privilegio. Ahora existen el PR #21 (`yaml.safe_load`, credenciales en variables de entorno) y los permisos mínimos de los workflows (fila 2). Las pruebas con pytest y KICS que imaginé no existen.
+- **II.1 (SBOM):** propuse un SBOM CycloneDX por versión con Syft. Ahora existe y además está firmado en la Release v1.0.0, algo que no había previsto (fila 4).
+- **II.2 (corregir sin demora):** propuse Dependabot, CI e Issue + PR. Ahora existen el PR #20 de Dependabot y la puerta obligatoria pip-audit (fila 5); no hay tests de regresión.
+- **II.5–6 (divulgación coordinada y contacto):** propuse SECURITY.md y un tracker. Ahora existen SECURITY.md, el canal privado y el borrador GHSA-4jjh-4g4p-x7ff del simulacro (filas 7–9).
+- **I.2.j (superficie de ataque):** propuse Threat Dragon y Semgrep. Semgrep existe como hook, pero no hay modelo de amenazas ni mapa de endpoints.
+
+Siguen sin existir la evaluación de riesgos documentada, la documentación técnica del Anexo VII, la declaración UE de conformidad y el marcado CE.
 
 ## Backlog del laboratorio (Issues)
 
@@ -171,13 +213,91 @@ Evidencias: `grype-antes.txt` / `grype-despues.txt`, `trivy-antes.txt` / `trivy-
 | #1 | Adopt an international pull request template | PR #14 |
 | #2 | Run SAST (SonarQube Cloud and CodeQL) on every pull request | PR #15 |
 | #3 | Block insecure commits with a Semgrep pre-commit hook | PR #16 |
-| #4 | Enable Dependabot alerts and security updates | |
+| #4 | Enable Dependabot alerts and security updates | PR #17 + cierre manual (I.3) |
 | #5 | Remediate the findings of the security audit | PR #21 |
 | #6 | Upgrade the vulnerable dependencies | PR #20 (Dependabot) |
-| #7 | Publish the audit log and the before/after evidence | |
-| #8 | Detect ReportAudit credentials in the whole Git history | |
-| #9 | Make SCA and secret scanning required checks on main | |
-| #10 | Publish a security policy and a private vulnerability reporting channel | |
-| #11 | Release v1.0.0 with an SBOM and signed provenance | |
-| #12 | Measure supply-chain maturity with OpenSSF Scorecard | |
-| #13 | Build the CRA evidence index | |
+| #7 | Publish the audit log and the before/after evidence | PR #22 |
+| #8 | Detect ReportAudit credentials in the whole Git history | PR #23 |
+| #9 | Make SCA and secret scanning required checks on main | PR #24, PR #26, prueba PR #27 (sin fusionar) + cierre manual |
+| #10 | Publish a security policy and a private vulnerability reporting channel | PR #28 + borrador GHSA-4jjh-4g4p-x7ff + cierre manual |
+| #11 | Release v1.0.0 with an SBOM and signed provenance | PR #29 + release v1.0.0 + cierre manual |
+| #12 | Measure supply-chain maturity with OpenSSF Scorecard | PR #30 |
+| #13 | Build the CRA evidence index | PR de la Parte T |
+---
+
+## Bloque final — Publicar y demostrar (Partes O–T)
+
+### O. Secretos en el historial (Gitleaks)
+
+| Escaneo | Comando | N.º de hallazgos | Commit(s) donde aparecen |
+|---|---|---|---|
+| Código actual, reglas por defecto | `gitleaks dir app` | 0 | — |
+| Historial, reglas por defecto | `gitleaks git .` | 1 (`generic-api-key`, solo NOTIFICATION_API_KEY, línea 21) | `243a9a5` (importación) |
+| Historial, con regla propia | `gitleaks git . -c .gitleaks.toml` | 2 (`reportaudit-hardcoded-credential`, líneas 21 y 22) | `243a9a5` (importación) |
+| Historial, tras .gitleaksignore | `gitleaks git . -c .gitleaks.toml` | 0 | — |
+
+¿Por qué el código actual está limpio y el historial no? ¿Qué medida de la Parte M cierra el riesgo
+y cuál no lo cierra?
+
+`gitleaks dir app` revisa los archivos actuales y no encuentra credenciales porque ahora se usan variables de entorno. Sin embargo, `gitleaks git .` revisa también los commits antiguos y encuentra las claves que se subieron al principio. Borrarlas no las elimina del historial. La solución real es cambiarlas para que las antiguas dejen de funcionar. La regla propia y `.gitleaksignore` ayudan a evitar que vuelva a pasar.
+
+### P. Puertas obligatorias en main
+
+| Check | ¿Exigido en main? | Resultado en el PR de prueba (test/puerta-sca) |
+|---|---|---|
+| SAST - SonarQube Cloud | Sí | ✓ Verde |
+| SAST - CodeQL | Sí | ✓ Verde |
+| SCA - pip-audit | Sí | ✗ **Rojo**: werkzeug 3.0.1 con PYSEC-2026-2043 (corregida en 3.0.3) y otros avisos. PR #27 bloqueado y cerrado sin fusionar |
+| Secretos - Gitleaks | Sí | ✓ Verde |
+
+Nota: en el primer intento (PR #25) pip-audit falló por un conflicto de instalación y no por la vulnerabilidad, porque `gh-action-pip-audit@v1.1.0` no tiene la entrada `disable-pip` que propone la guía y la ignoraba. Lo corregí en el PR #26 pasando `--disable-pip` por `internal-be-careful-extra-flags` y repetí la prueba en el PR #27.
+
+### Q. Divulgación coordinada (simulacro)
+
+- Informe recibido de (usuario de GitHub): ninguno. Trabajo individual sin compañero, así que el borrador lo abrí yo mismo como responsable del producto desde Security → Advisories, sin pasar por el formulario «Report a vulnerability».
+- Identificador del borrador de aviso (GHSA-…): GHSA-4jjh-4g4p-x7ff (estado *draft*, no publicado y sin CVE solicitado)
+- Severidad y vector CVSS: Critical 9.1 — `CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:N`
+- CWE: CWE-89 (SQL Injection)
+- Versiones afectadas / versión corregida: `reportaudit` (pip) `< 1.0.0` / `1.0.0`
+
+### R. Versión 1.0.0 verificable
+
+| Comprobación | Comando | Resultado |
+|---|---|---|
+| Huellas SHA-256 | `sha256sum -c SHA256SUMS` | OK para `reportaudit-1.0.0.tar.gz` y `reportaudit-sbom.cdx.json` |
+| Procedencia (SLSA) | `gh attestation verify reportaudit-1.0.0.tar.gz --repo bernisl/reportaudit-lab` | ✓ Verification succeeded (predicate `https://slsa.dev/provenance/v1`, workflow `.github/workflows/publicar-version.yml@refs/tags/v1.0.0`) |
+| SBOM atestado | `gh attestation verify … --predicate-type https://cyclonedx.org/bom` | ✓ Verification succeeded (mismo repositorio, workflow y etiqueta) |
+| Archivo alterado | `gh attestation verify alterado.tar.gz --repo bernisl/reportaudit-lab` | ✗ Falla: huella `11dd28ec…` distinta de la original `a9721970…`, y GitHub devuelve HTTP 404, porque no existe ninguna atestación para ese archivo |
+
+Release: https://github.com/bernisl/reportaudit-lab/releases/tag/v1.0.0. Nota: el `gh` 2.46.0 de Ubuntu no tiene el comando `attestation` (llegó en la 2.49), así que descargué gh 2.103.3 en `tools/`, verificando antes su SHA-256 igual que con Gitleaks.
+
+### S. Madurez (OpenSSF Scorecard)
+
+| Check | Puntuación (0–10) | Qué la explica |
+|---|---|---|
+| Puntuación global | 6.2 | Resultado publicado el 2026-11-29 (https://scorecard.dev/viewer/?uri=github.com/bernisl/reportaudit-lab) |
+| Code-Review | 0 | «Found 0/13 approved changesets»: trabajo individual, así que ningún PR tiene la aprobación de otra persona (la regla de `main` exige 0 aprobaciones) |
+| Maintained | 0 | «project was created within the last 90 days»: el repositorio es nuevo; no indica un problema de seguridad |
+| Pinned-Dependencies | 0 | «dependency not pinned by hash»: las acciones usan etiquetas (`@v6`) y no hashes de commit (reto opcional S.3, no realizado) |
+| License | 0 | No hay archivo LICENSE en el repositorio |
+| Branch-Protection | ? (-1) | Sin datos: con reglas clásicas, Scorecard necesita un token de administrador que no se ha creado; la protección sí existe (PR obligatorio y 4 checks) |
+
+Bien puntuados: Security-Policy 10, Token-Permissions 10, Dependency-Update-Tool 10, Vulnerabilities 10, Dangerous-Workflow 10, Binary-Artifacts 10, SAST 9, CI-Tests 9 y Signed-Releases 8 (reconoce los `.sigstore.json` de la v1.0.0).
+
+### T. Expediente de evidencias
+
+Ver `docs/cra/expediente-evidencias.md`.
+
+Compara el expediente con tu respuesta B5 de la Práctica 2: ¿qué evidencia imaginaste que ahora
+existe de verdad, y cuál sigue sin existir?
+
+En la B5 de la Práctica 2 relacioné seis requisitos del Anexo I con prácticas y herramientas, pero eran evidencias imaginadas. En este laboratorio la mayoría existen de verdad y se pueden comprobar:
+
+- **I.2.a (sin vulnerabilidades explotables):** propuse SAST, SCA y VEX con CodeQL/SonarQube y Trivy. Ahora existen los checks SAST y SCA en verde, `grype-despues.txt`, `trivy-despues.txt` y el VEX de CVE-2024-34069 (fila 1 del expediente).
+- **I.2.b (configuración segura por defecto):** propuse secretos externos y menor privilegio. Ahora existen el PR #21 (`yaml.safe_load`, credenciales en variables de entorno) y los permisos mínimos de los workflows (fila 2). Las pruebas con pytest y KICS que imaginé no existen.
+- **II.1 (SBOM):** propuse un SBOM CycloneDX por versión con Syft. Ahora existe y además está firmado en la Release v1.0.0, algo que no había previsto (fila 4).
+- **II.2 (corregir sin demora):** propuse Dependabot, CI e Issue + PR. Ahora existen el PR #20 de Dependabot y la puerta obligatoria pip-audit (fila 5); no hay tests de regresión.
+- **II.5–6 (divulgación coordinada y contacto):** propuse SECURITY.md y un tracker. Ahora existen SECURITY.md, el canal privado y el borrador GHSA-4jjh-4g4p-x7ff del simulacro (filas 7–9).
+- **I.2.j (superficie de ataque):** propuse Threat Dragon y Semgrep. Semgrep existe como hook, pero no hay modelo de amenazas ni mapa de endpoints.
+
+Siguen sin existir la evaluación de riesgos documentada, la documentación técnica del Anexo VII, la declaración UE de conformidad y el marcado CE.
